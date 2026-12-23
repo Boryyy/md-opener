@@ -1,26 +1,34 @@
 # MD Opener
 
-A small, read-only Markdown viewer for Windows, written in Rust. Open a file from Explorer or drop it onto the window. Use the outline to jump between headings.
+A small Markdown reader and editor for Windows, written in Rust. Files always open in reading mode. Select **Edit** to change the Markdown source, then **Preview** to see how it looks. Only **Save** or **Ctrl+S** writes your changes to disk.
+
+The window uses your Windows light or dark theme at startup. The app renders the first file while WebView2 starts and loads the editor only when you select **Edit**.
 
 ## Get started
 
 1. Download **md-opener-windows-x64.zip** from the [latest release](https://github.com/Boryyy/md-opener/releases/latest).
 2. Extract the ZIP into a folder you want to keep. Leave `WebView2Loader.dll` beside `md-opener.exe`.
-3. Run `md-opener.exe` and choose a file.
+3. Run `md-opener.exe` and choose a file, or drop a file onto the window.
 
-To open Markdown files by double-clicking, right-click a **.md** file in Explorer, select **Open with → Choose another app**, browse to the extracted executable and select **Always**.
+For a per-user installation, run `.\Install.ps1` in PowerShell from the extracted folder. This copies the app into `%LOCALAPPDATA%\Programs\MD Opener`, adds a Start menu shortcut and registers it with Windows. To make it the default, go to **Settings → Apps → Default apps → MD Opener** and choose it for **.md**.
 
 The Windows x64 build requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). No Rust installation is needed to run it.
 
-## Reading
+## Controls
 
 | Control | Action |
 | --- | --- |
 | Ctrl+O | Choose another file |
+| Ctrl+E | Switch between editing and preview |
+| Ctrl+S | Save changes to the open file |
+| Ctrl++ or Ctrl+- | Zoom in or out from 50% to 250% |
+| Ctrl+mouse wheel | Zoom the document or editor |
+| Ctrl+0 | Reset zoom to 100% |
 | F5 or Ctrl+R | Reload from disk and keep your scroll position |
 | Alt+Left | Return to the previous document |
 | Outline button | Show or hide the heading list when there are multiple headings |
-| Half-circle button | Switch between light and dark themes |
+
+The app asks before discarding unsaved edits. If another program changes the file, saving stops so you can copy your edits elsewhere before reloading.
 
 You can also pass a path on the command line.
 

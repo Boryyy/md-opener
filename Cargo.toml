@@ -1,6 +1,7 @@
 [package]
 name = "md-opener"
-version = "0.1.0"
+version = "0.2.0"
+description = "MD Opener"
 edition = "2024"
 
 [dependencies]
@@ -10,9 +11,13 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 rfd = "0.15"
 serde_json = "1"
 tao = "0.34"
+tempfile = "3"
 url = "2"
 wry = { version = "0.53", default-features = false, features = ["drag-drop"] }
 open = "5"
+
+[build-dependencies]
+winresource = "0.1"
 
 [profile.release]
 strip = true

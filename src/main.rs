@@ -1,20 +1,20 @@
 #![windows_subsystem = "windows"]
 
+mod document;
 mod markdown;
 
-use rfd::{FileDialog, MessageDialog, MessageLevel};
+use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use serde_json::json;
 use std::{
     env,
-    fs::File,
-    io::Read,
     path::{Path, PathBuf},
 };
 use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
-    window::{Window, WindowBuilder},
+    platform::windows::{IconExtWindows, WindowBuilderExtWindows},
+    window::{Icon, Theme, Window, WindowBuilder},
 };
 use wry::{DragDropEvent, NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
@@ -31,49 +31,70 @@ fn show_error(message: &str) {
         .show();
 }
 
-fn read_document(path: &Path) -> Result<String, String> {
-    if !markdown::is_markdown(path) {
-        return Err("Choose a Markdown file (.md, .markdown, .mdown or .mkd).".into());
+fn confirm_discard(window: &Window) -> bool {
+    MessageDialog::new()
+        .set_parent(window)
+        .set_title("Unsaved changes")
+        .set_level(MessageLevel::Warning)
+        .set_description("Discard your unsaved changes? Choose Cancel to keep editing.")
+        .set_buttons(MessageButtons::OkCancel)
+        .show()
+        == MessageDialogResult::Ok
+}
+
+struct Page {
+    source: String,
+    html: String,
+}
+
+impl Page {
+    fn load(path: &Path) -> Result<Self, String> {
+        let source = document::read(path)?;
+        let html = markdown::render(&source, path);
+        Ok(Self { source, html })
     }
-    let mut bytes = Vec::new();
-    const LIMIT: u64 = 8 * 1024 * 1024;
-    File::open(path)
-        .and_then(|file| file.take(LIMIT + 1).read_to_end(&mut bytes))
-        .map_err(|e| format!("Could not read {}\n{e}", path.display()))?;
-    if bytes.len() as u64 > LIMIT {
-        return Err("This file exceeds the 8 MiB reading limit.".into());
-    }
-    String::from_utf8(bytes).map_err(|_| "Save this Markdown file as UTF-8 and try again.".into())
 }
 
 fn display(
     window: &Window,
     view: &WebView,
     path: &Path,
+    page: Page,
     keep_position: bool,
     anchor: &str,
-) -> Result<(), String> {
-    let source = read_document(path)?;
+    id: u64,
+) -> Result<String, String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let doc = json!({
-        "name": name,
-        "html": markdown::render(&source, path),
-        "keep": keep_position,
-        "anchor": anchor,
-    });
-    view.evaluate_script(&format!("showDocument({doc})"))
+    let doc = serde_json::to_string(&(id, &name, page.html, keep_position, anchor))
+        .map_err(|e| e.to_string())?;
+    view.evaluate_script(&format!("openDocument(...{doc})"))
         .map_err(|e| e.to_string())?;
     window.set_title(&format!("{name} — MD Opener"));
-    Ok(())
+    Ok(page.source)
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    // Parse the first document while Windows starts the renderer.
+    let mut initial = env::args_os().nth(1).map(PathBuf::from);
+    let mut first_page = initial
+        .clone()
+        .map(|path| std::thread::spawn(move || Page::load(&path)));
     let events = EventLoopBuilder::<Action>::with_user_event().build();
     let window = WindowBuilder::new()
+        .with_visible(false)
         .with_title("MD Opener")
+        .with_window_icon(Icon::from_resource(1, Some((32, 32).into())).ok())
+        .with_taskbar_icon(Icon::from_resource(1, Some((64, 64).into())).ok())
         .with_inner_size(LogicalSize::new(980, 760))
         .with_min_inner_size(LogicalSize::new(420, 320))
         .build(&events)?;
+    let dark = window.theme() == Theme::Dark;
+    let paper = if dark {
+        (25, 27, 30, 255)
+    } else {
+        (255, 254, 250, 255)
+    };
+    window.set_background_color(Some(paper));
     let messages = events.create_proxy();
     let drops = events.create_proxy();
     let data_dir =
@@ -83,7 +104,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // subsequent top-level navigation, including from the context menu.
     let first_load = std::cell::Cell::new(true);
     let view = WebViewBuilder::new_with_web_context(&mut context)
-        .with_html(include_str!("reader.html"))
+        .with_background_color(paper)
+        .with_html(
+            include_str!("reader.html")
+                .replace("{{theme}}", if dark { "dark" } else { "light" })
+                .replace("<!-- LOGO -->", include_str!("../assets/markdown.svg")),
+        )
         .with_navigation_handler(move |_| first_load.replace(false))
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_ipc_handler(move |req| {
@@ -99,8 +125,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         })
         .build(&window)?;
 
-    let mut initial = env::args_os().nth(1).map(PathBuf::from);
     let mut current: Option<PathBuf> = None;
+    let mut original = String::new();
+    let mut dirty = false;
+    let mut id = 0_u64;
     let mut history = Vec::new();
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
@@ -109,7 +137,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                *flow = ControlFlow::Exit;
+                if !dirty || confirm_discard(&window) {
+                    *flow = ControlFlow::Exit;
+                }
                 return;
             }
             Event::UserEvent(action) => action,
@@ -121,7 +151,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let path = match action {
             Action::Drop(path) => Some(path),
             Action::Message(message) => match message.as_str() {
-                "ready" => initial.take().or_else(|| current.clone()),
+                "ready" => {
+                    if initial.is_none() {
+                        window.set_visible(true);
+                    }
+                    initial.take()
+                }
+                "present" => {
+                    window.set_visible(true);
+                    return;
+                }
                 "open" => FileDialog::new()
                     .set_parent(&window)
                     .add_filter("Markdown", &["md", "markdown", "mdown", "mkd"])
@@ -133,6 +172,42 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "back" => {
                     back = true;
                     history.last().cloned()
+                }
+                _ if message.starts_with('[') => {
+                    // A queued event from a previous file must never modify the current one.
+                    let Ok((file_id, command, text)) =
+                        serde_json::from_str::<(u64, String, String)>(&message)
+                    else {
+                        return;
+                    };
+                    let Some(path) = current.as_ref().filter(|_| file_id == id) else {
+                        return;
+                    };
+                    match command.as_str() {
+                        "edit" => {
+                            let source = original.strip_prefix('\u{feff}').unwrap_or(&original);
+                            let _ =
+                                view.evaluate_script(&format!("beginEdit({id},{})", json!(source)));
+                        }
+                        "dirty" => dirty = text == "yes",
+                        "preview" => {
+                            let html = markdown::render(&text, path);
+                            let _ = view.evaluate_script(&format!("preview({id},{})", json!(html)));
+                        }
+                        "save" => match document::save(path, &original, &text) {
+                            Ok(saved) => {
+                                original = saved;
+                                dirty = false;
+                                let _ = view.evaluate_script(&format!("finishSave({id},true)"));
+                            }
+                            Err(error) => {
+                                let _ = view.evaluate_script(&format!("finishSave({id},false)"));
+                                show_error(&error);
+                            }
+                        },
+                        _ => {}
+                    }
+                    return;
                 }
                 _ => {
                     let Some(link) = message.strip_prefix("link:") else {
@@ -153,9 +228,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             },
         };
-        if let Some(path) = path {
-            match display(&window, &view, &path, keep_position, &anchor) {
-                Ok(()) => {
+        if let Some(path) = path
+            && (!dirty || confirm_discard(&window))
+        {
+            let page = match first_page.take() {
+                Some(job) => job
+                    .join()
+                    .unwrap_or_else(|_| Err("Could not load this file.".into())),
+                None => Page::load(&path),
+            };
+            match page.and_then(|page| {
+                display(&window, &view, &path, page, keep_position, &anchor, id + 1)
+            }) {
+                Ok(source) => {
+                    id += 1;
+                    dirty = false;
+                    original = source;
                     if back {
                         history.pop();
                     } else if let Some(previous) = current.take().filter(|p| *p != path) {
@@ -164,7 +252,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     current = Some(path);
                     let _ = view.evaluate_script(&format!("setBack({})", !history.is_empty()));
                 }
-                Err(message) => show_error(&message),
+                Err(message) => {
+                    window.set_visible(true);
+                    show_error(&message);
+                }
             }
         }
     });

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="{{theme}}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
@@ -12,8 +12,8 @@
 }
 :root.dark {
   color-scheme: dark;
-  --paper: #1b201f; --ink: #edf0eb; --muted: #a2b0a9; --line: #343e3a;
-  --soft: #242c29; --accent: #8bdebd; --tint: #253e35; --on-accent: #112a22;
+  --paper: #191b1e; --ink: #e3e5e9; --muted: #a3abb6; --line: #32353a;
+  --soft: #23262b; --accent: #8bdebd; --tint: #243b34; --on-accent: #112a22;
 }
 * { box-sizing: border-box }
 [hidden] { display: none !important }
@@ -32,7 +32,23 @@ header { height: 56px; display: flex; align-items: center; padding: 0 16px; gap:
 #open:hover, [aria-pressed=true] { background: var(--tint); color: var(--accent) }
 #welcome { display: grid; height: calc(100vh - 56px); place-content: center; text-align: center;
   justify-items: center; padding: 20px 20px 8vh }
-#welcome svg { width: 76px; height: 76px; color: var(--accent); stroke-width: 2 }
+#welcome svg { width: 84px; height: 84px; stroke: none }
+#zoom { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 8px }
+#zoom button { padding: 5px; font: 18px/20px "Segoe UI",sans-serif; width: 30px }
+#zoom #reset { font-size: 13px; font-variant-numeric: tabular-nums; width: 48px }
+button:disabled { opacity: .5; cursor: default }
+#edit, #save { background: var(--tint); color: var(--accent); padding-inline: 13px }
+#save:enabled { background: var(--accent); color: var(--on-accent) }
+#status { color: var(--muted); font-size: 12px; white-space: nowrap }
+#editor { flex: 1; min-width: 0; border: none; outline: none; resize: none; background: var(--paper);
+  color: var(--ink); padding: 32px max(24px, (100% - 840px) / 2); tab-size: 4;
+  font: calc(16px * var(--zoom, 1))/1.65 Consolas, monospace; caret-color: var(--accent) }
+@media (max-width: 750px) {
+  header { gap: 2px; padding: 0 6px }
+  #status, #open span { display: none }
+  header button, #open, #edit, #save { padding-inline: 6px }
+  #name { margin: 0 2px }
+}
 #welcome h1 { font: 600 32px "Segoe UI"; letter-spacing: -1px; margin: 20px 0 6px }
 #welcome p { font-size: 16px; color: var(--muted); margin: 0 0 24px }
 #choose { background: var(--accent); color: var(--on-accent); font-weight: 600; padding: 11px 20px }
@@ -51,7 +67,7 @@ nav button.active { background: var(--tint); color: var(--accent); font-weight: 
 }
 main { flex: 1; min-width: 0; overflow: auto; scroll-padding-top: 28px }
 article { margin: 0 auto; padding: 40px clamp(24px, 6vw, 68px) 100px; max-width: 870px;
-  font-size: 17px; line-height: 1.72; overflow-wrap: anywhere }
+  font-size: calc(17px * var(--zoom, 1)); line-height: 1.72; overflow-wrap: anywhere }
 article > :first-child { margin-top: 0 }
 h1,h2,h3,h4,h5,h6 { margin: 1.65em 0 .55em; line-height: 1.25; font-weight: 650; letter-spacing: -.025em }
 h1 { font-size: 2.1em } h2 { font-size: 1.55em } h3 { font-size: 1.25em }
@@ -80,15 +96,19 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0 }
   <button id="back" title="Back (Alt+Left)" aria-label="Back" hidden><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
   <button id="outline" title="Toggle outline" aria-label="Toggle outline" hidden><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
   <span id="name">MD Opener</span>
-  <button id="open" title="Open file (Ctrl+O)" hidden><svg viewBox="0 0 24 24"><path d="M3 18V5h7l2 3h8v3M3 19h16l3-8H6z"/></svg>Open</button>
+  <span role="status" id="status"></span>
+  <div id="zoom" hidden>
+    <button id="minus" title="Zoom out (Ctrl+-)" aria-label="Zoom out">−</button>
+    <button id="reset" title="Reset zoom (Ctrl+0)">100%</button>
+    <button id="plus" title="Zoom in (Ctrl++)" aria-label="Zoom in">+</button>
+  </div>
+  <button id="open" title="Open file (Ctrl+O)" aria-label="Open" hidden><svg viewBox="0 0 24 24"><path d="M3 18V5h7l2 3h8v3M3 19h16l3-8H6z"/></svg><span>Open</span></button>
   <button id="reload" title="Reload (F5)" aria-label="Reload file" hidden><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-1.5 6M20 5v6h-6"/></svg></button>
-  <button id="theme" title="Switch theme" aria-label="Switch theme"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>
+  <button id="edit" title="Toggle editor (Ctrl+E)" hidden>Edit</button>
+  <button id="save" title="Save changes (Ctrl+S)" hidden>Save</button>
 </header>
 <section id="welcome">
-  <svg viewBox="0 0 76 76" aria-hidden="true">
-    <path d="M14 10a5 5 0 0 1 5-5h26l17 17v44a5 5 0 0 1-5 5H19a5 5 0 0 1-5-5z" fill="var(--tint)"/>
-    <path d="M45 5v12a5 5 0 0 0 5 5h12M24 50V35l7 9 7-9v15m11-15v15m-5-5 5 5 5-5" stroke-width="3"/>
-  </svg>
+  <!-- LOGO -->
   <h1>Open a Markdown file</h1>
   <p>Drop a file here or choose one from your computer.</p>
   <button id="choose">Choose file <kbd>Ctrl + O</kbd></button>
@@ -96,23 +116,95 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0 }
 <div id="reader" hidden>
   <nav hidden><strong>On this page</strong><div id="contents"></div></nav>
   <main tabindex="0"><article></article></main>
+  <textarea id="editor" aria-label="Markdown source" spellcheck="false" hidden></textarea>
 </div>
 <script>
 const $ = selector => document.querySelector(selector);
 const send = action => window.ipc.postMessage(action);
 const page = $('main'), article = $('article'), nav = $('nav');
+const editor = $('#editor');
+let fileId, filename, baseline, pendingSave, dirty = false, zoom = 100;
+const command = (name, value) => send(JSON.stringify([fileId, name, value]));
+function setZoom(value) {
+  const area = editor.hidden ? page : editor;
+  const offset = area.scrollTop / Math.max(1, area.scrollHeight - area.clientHeight);
+  zoom = Math.min(250, Math.max(50, value));
+  $('#reader').style.setProperty('--zoom', zoom / 100);
+  area.scrollTop = offset * (area.scrollHeight - area.clientHeight);
+  $('#reset').textContent = zoom + '%';
+  $('#minus').disabled = zoom === 50;
+  $('#plus').disabled = zoom === 250;
+  highlight();
+}
+$('#plus').onclick = () => setZoom(zoom + 10);
+$('#minus').onclick = () => setZoom(zoom - 10);
+$('#reset').onclick = () => setZoom(100);
+document.addEventListener('wheel', e => {
+  if (e.ctrlKey && fileId) {
+    e.preventDefault();
+    setZoom(zoom - Math.sign(e.deltaY) * 10);
+  }
+}, {passive: false});
+
+function updateStatus(saved = false) {
+  const changed = baseline !== undefined && editor.value !== baseline;
+  if (dirty !== changed) command('dirty', changed ? 'yes' : 'no');
+  dirty = changed;
+  $('#name').textContent = (dirty ? '● ' : '') + filename;
+  $('#save').hidden = editor.hidden && !dirty;
+  $('#save').disabled = !dirty || pendingSave !== undefined;
+  $('#status').textContent = dirty ? 'Unsaved' : saved ? 'Saved' : '';
+}
+editor.oninput = () => updateStatus();
+$('#save').onclick = () => {
+  if (!dirty || pendingSave !== undefined) return;
+  pendingSave = editor.value;
+  $('#save').disabled = true;
+  command('save', pendingSave);
+};
+function finishSave(id, success) {
+  if (id !== fileId) return;
+  if (success) {
+    baseline = pendingSave;
+    dirty = false;
+  }
+  pendingSave = undefined;
+  updateStatus(success);
+}
+$('#edit').onclick = () => {
+  if (!editor.hidden) {
+    command('preview', editor.value);
+    return;
+  }
+  if (baseline === undefined) command('edit', '');
+  else beginEdit(fileId);
+};
+function beginEdit(id, source) {
+  if (id !== fileId) return;
+  if (source !== undefined) {
+    editor.value = source;
+    editor.scrollTop = 0;
+    baseline = editor.value;
+  }
+  nav.hidden = page.hidden = $('#outline').hidden = true;
+  editor.hidden = false;
+  $('#edit').textContent = 'Preview';
+  updateStatus();
+  editor.focus();
+}
+function preview(id, html) {
+  if (id === fileId) showDocument({html, keep: true}, true);
+}
 const narrow = matchMedia('(max-width: 760px)');
 let headings = [];
 let showOutline = !narrow.matches;
-document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches);
-$('#theme').onclick = () => document.documentElement.classList.toggle('dark');
 $('#choose').onclick = $('#open').onclick = () => send('open');
 $('#reload').onclick = () => send('reload');
 $('#back').onclick = () => send('back');
 function setBack(enabled) { $('#back').hidden = !enabled }
 function toggleOutline(visible) {
   showOutline = visible;
-  nav.hidden = !visible || headings.length < 2;
+  nav.hidden = !editor.hidden || !visible || headings.length < 2;
   $('#outline').setAttribute('aria-pressed', String(!nav.hidden));
 }
 $('#outline').onclick = () => { toggleOutline(!showOutline); highlight() };
@@ -121,6 +213,11 @@ page.onclick = () => { if (narrow.matches) toggleOutline(false) };
 document.addEventListener('keydown', e => {
   const key = e.key.toLowerCase();
   if (e.ctrlKey && key === 'o') send('open');
+  else if (fileId && e.ctrlKey && key === 's') $('#save').click();
+  else if (fileId && e.ctrlKey && key === 'e') $('#edit').click();
+  else if (fileId && e.ctrlKey && ['+', '='].includes(key)) setZoom(zoom + 10);
+  else if (fileId && e.ctrlKey && key === '-') setZoom(zoom - 10);
+  else if (fileId && e.ctrlKey && key === '0') setZoom(100);
   else if (key === 'f5' || (e.ctrlKey && key === 'r')) send('reload');
   else if (e.altKey && key === 'arrowleft') send('back');
   else if (key === 'escape' && !nav.hidden) toggleOutline(false);
@@ -158,11 +255,27 @@ function highlight() {
   }
 }
 page.onscroll = highlight;
-function showDocument(doc) {
+function openDocument(id, name, html, keep, anchor) {
+  const first = !fileId;
+  showDocument({id, name, html, keep, anchor});
+  if (first) send('present');
+}
+function showDocument(doc, isPreview = false) {
+  if (!isPreview) {
+    fileId = doc.id;
+    filename = doc.name;
+    editor.value = '';
+    baseline = undefined;
+    dirty = false;
+    pendingSave = undefined;
+  }
+  editor.hidden = true;
+  page.hidden = $('#zoom').hidden = $('#edit').hidden = false;
+  $('#edit').textContent = 'Edit';
+  updateStatus();
   const position = doc.keep ? page.scrollTop : 0;
   $('#welcome').hidden = true;
   $('#reader').hidden = $('#open').hidden = $('#reload').hidden = false;
-  $('#name').textContent = doc.name;
   article.innerHTML = doc.html;
   if (!doc.html.trim()) article.textContent = 'This file is empty.';
   for (const img of article.querySelectorAll('img[src=""]')) {
@@ -172,7 +285,7 @@ function showDocument(doc) {
     img.replaceWith(label);
   }
   headings = [...article.querySelectorAll('h1,h2,h3,h4,h5,h6')];
-  $('#contents').replaceChildren();
+  const contents = document.createDocumentFragment();
   const used = new Set([...article.querySelectorAll('[id]')].map(el => el.id));
   const counts = new Map();
   for (const h of headings) {
@@ -186,8 +299,9 @@ function showDocument(doc) {
     button.textContent = h.textContent || 'Untitled';
     button.style.paddingLeft = (10 + (Number(h.tagName[1]) - 1) * 12) + 'px';
     button.onclick = () => { h.scrollIntoView(); if (narrow.matches) toggleOutline(false) };
-    $('#contents').append(button);
+    contents.append(button);
   }
+  $('#contents').replaceChildren(contents);
   $('#outline').hidden = headings.length < 2;
   toggleOutline(showOutline);
   page.scrollTop = position;
